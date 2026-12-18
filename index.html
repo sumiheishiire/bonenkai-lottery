@@ -132,9 +132,23 @@ details summary{cursor:pointer;font-weight:800;min-height:44px;display:flex;alig
 @keyframes stk{0%{opacity:0;transform:translate(-50%,-50%) rotate(-6deg) scale(.3)}15%{opacity:1;transform:translate(-50%,-50%) rotate(-6deg) scale(1.15)}25%{transform:translate(-50%,-50%) rotate(-6deg) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-70%) rotate(-6deg) scale(1)}}
 @media (prefers-reduced-motion:reduce){.sticker.on{animation:none;opacity:1;transform:translate(-50%,-50%)}}
 .warn{background:#fff1ef;border:2px solid var(--r);border-radius:12px;padding:8px 12px;font-weight:800;font-size:14px}
+#printView{display:none;position:fixed;inset:0;z-index:999;background:#fff;overflow:auto;color:#111}
+#printView.on{display:block}
+#printView .pbar button{width:auto;flex:0 0 auto;padding:10px 22px;white-space:nowrap}
+#printView .pbar{position:sticky;top:0;display:flex;gap:8px;justify-content:center;padding:10px;background:#fff8ec;border-bottom:2.5px solid #111}
+#printView .sheet{display:grid;grid-template-columns:1fr 1fr;gap:6mm;padding:8mm;max-width:210mm;margin:0 auto}
+#printView .pc{display:flex;flex-direction:column;justify-content:center;min-height:128mm;border:2.5px solid #111;border-radius:14px;padding:5mm 4mm;text-align:center;break-inside:avoid;page-break-inside:avoid;background:#fff8ec;box-shadow:4px 4px 0 #111}
+#printView .pc .pt{font-family:'Dela Gothic One',sans-serif;font-size:24px;line-height:1.25;margin:0 0 2mm}
+#printView .pc .pt b{background:#ffd600;padding:0 4px;border-radius:4px}
+#printView .pc .pq svg{width:62mm;height:62mm;background:#fff}
+#printView .pc .ps{font-weight:800;font-size:15px;margin:1mm 0 0;line-height:1.5}
+#printView .pc .pn{font-size:12px;margin:1mm 0 0;color:#444;line-height:1.5}
+@media print{body>*:not(#printView){display:none!important}#printView{position:static;display:block!important}#printView .pbar{display:none}#printView .sheet{padding:0;gap:5mm}@page{size:A4;margin:8mm}#printView .pc{box-shadow:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style>
 </head>
 <body>
+<div id="printView"><div class="pbar"><button id="pDo">印刷する</button><button class="ghost" id="pClose">閉じる</button></div><div class="sheet" id="pSheet"></div></div>
+
 <div class="deco" aria-hidden="true">
   <i style="width:120px;height:120px;border-radius:50%;background:var(--p);left:-50px;top:120px"></i>
   <i style="width:70px;height:70px;background:var(--g);right:-20px;top:60px;border-radius:16px;transform:rotate(18deg)"></i>
@@ -201,6 +215,8 @@ details summary{cursor:pointer;font-weight:800;min-height:44px;display:flex;alig
         <div id="qr"></div>
         <p class="link" id="vLink"></p>
         <div class="row"><button class="ghost" id="copyV">リンクをコピー</button><button class="ghost" id="copyH">司会の引き継ぎ用リンクをコピー</button></div>
+        <div class="row"><button class="ghost" id="openPrint">テーブル用QRカードを印刷</button><button class="ghost" id="copyP">印刷ページのリンクをコピー</button></div>
+        <p class="note" style="text-align:left">印刷ページのリンクは、PCで開いて印刷する時に使います（中身は参加者用リンクと同じQRです）。</p>
         <p class="note" style="text-align:left">引き継ぎ用リンクは、司会のスマホを替える時だけ使います。参加者には送らないでください。</p>
       </details>
     </div>
@@ -584,6 +600,13 @@ $('hUndo').addEventListener('click',async()=>{const last=S.live.done.pop();if(!l
 $('hEdit').addEventListener('click',openSetup);
 async function copy(t,b){try{await navigator.clipboard.writeText(t);b.textContent='コピーしました'}catch(e){b.textContent='コピーできませんでした'}setTimeout(()=>{b.textContent=b.id==='copyV'?'リンクをコピー':'司会の引き継ぎ用リンクをコピー'},2000)}
 $('copyR').addEventListener('click',async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText(resultText());b.textContent='コピーしました'}catch(x){b.textContent='コピーできませんでした'}setTimeout(()=>b.textContent='結果をテキストでコピー',2000)});
+function showPrint(url){const q=qrcode(0,'M');q.addData(url);q.make();const svg=q.createSvgTag({cellSize:4,margin:2,scalable:true});
+  const card='<div class="pc"><p class="pt">🎁 <b>抽選会</b>は<br>スマホで見よう！</p><div class="pq">'+svg+'</div><p class="ps">カメラで読み取るだけ。<br>司会が回すルーレットが手元で見られます</p><p class="pn">Wi-Fiでつながらない時はモバイル通信で／<br>スマホがない人はおとなりと一緒にどうぞ</p></div>';
+  $('pSheet').innerHTML=card.repeat(4);$('printView').classList.add('on')}
+$('pDo').addEventListener('click',()=>window.print());
+$('pClose').addEventListener('click',()=>{$('printView').classList.remove('on');if(qs.get('print'))history.replaceState(null,'',location.pathname+location.hash)});
+$('openPrint').addEventListener('click',()=>showPrint(vLink()));
+$('copyP').addEventListener('click',async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText(location.origin+location.pathname+'?print=1#v='+S.room+'.'+S.key);b.textContent='コピーしました'}catch(_){b.textContent='コピーできませんでした'}setTimeout(()=>b.textContent='印刷ページのリンクをコピー',2000)});
 $('copyV').addEventListener('click',e=>copy(vLink(),e.currentTarget));
 $('copyH').addEventListener('click',e=>copy(hLink(),e.currentTarget));
 
@@ -593,7 +616,7 @@ if(h.startsWith('#setup=')){ // 名簿と賞品を入れた司会用リンク（
   try{const d=JSON.parse(new TextDecoder().decode(b64d(h.slice(7))));if(d.names)S.names=d.names;if(d.prizes)S.prizes=d.prizes;hsave()}catch(e){}
   history.replaceState(null,'',location.pathname+location.search+'#host');startHost('').then(openSetup)}
 else if(h.startsWith('#host')){startHost(h.startsWith('#host=')?h.slice(6):'')}
-else if(h.startsWith('#v=')){const [r,k]=h.slice(3).split('.');if(r&&k)startViewer(r,k);else show('s-none')}
+else if(h.startsWith('#v=')){const [r,k]=h.slice(3).split('.');if(r&&k){if(qs.get('print'))showPrint(location.origin+location.pathname+'#v='+r+'.'+k);startViewer(r,k)}else show('s-none')}
 else show('s-none');
 }
 </script>

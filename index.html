@@ -589,7 +589,10 @@ $('copyH').addEventListener('click',e=>copy(hLink(),e.currentTarget));
 
 // ---------- 入口 ----------
 const h=location.hash;
-if(h.startsWith('#host')){startHost(h.startsWith('#host=')?h.slice(6):'')}
+if(h.startsWith('#setup=')){ // 名簿と賞品を入れた司会用リンク（#以降はサーバーに送られない）
+  try{const d=JSON.parse(new TextDecoder().decode(b64d(h.slice(7))));if(d.names)S.names=d.names;if(d.prizes)S.prizes=d.prizes;hsave()}catch(e){}
+  history.replaceState(null,'',location.pathname+location.search+'#host');startHost('').then(openSetup)}
+else if(h.startsWith('#host')){startHost(h.startsWith('#host=')?h.slice(6):'')}
 else if(h.startsWith('#v=')){const [r,k]=h.slice(3).split('.');if(r&&k)startViewer(r,k);else show('s-none')}
 else show('s-none');
 }

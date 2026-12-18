@@ -612,7 +612,7 @@ async function revealSecret(){
   relayPublish(S.room,'roster',await seal(hostKey,S.roster));await pushLive();revealFx();hostButtons();
 }
 $('hSpin').addEventListener('click',async()=>{
-  unlockAudio();$('hMsg').textContent='';
+  unlockAudio();keepAwake();$('hMsg').textContent='';
   const c=S.live.cur;if(c.ph!=='ready')return;
   const pool=eligible(S.live).filter(i=>!S.live.done.some(d=>d[1]===i));if(!pool.length){$('hMsg').textContent='残っている参加者がいません';return}
   const w=pool[rint(pool.length)];

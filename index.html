@@ -230,6 +230,15 @@ details summary{cursor:pointer;font-weight:800;min-height:44px;display:flex;alig
       <textarea id="tPrizes" placeholder="3等,スタバカード 2,000円分&#10;2等,ワイヤレスイヤホン&#10;特賞,温泉ペア宿泊券"></textarea>
       <p class="note" style="text-align:left" id="pCount"></p>
     </div>
+    <div class="card">
+      <h2>3. シークレット賞（最後に開ける）</h2>
+      <p>特賞のあとに抽選します。参加者の画面では、当選者が決まるまで中身は「？？？」のままです。</p>
+      <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="secOn" style="width:24px;height:24px;min-height:0"> シークレット賞を入れる</label>
+      <label for="secRank">賞の名前</label>
+      <input id="secRank" type="text" maxlength="20" placeholder="特別賞">
+      <label for="secItem">中身（司会だけが知っている）</label>
+      <input id="secItem" type="text" maxlength="60" placeholder="例：社長からのサプライズ">
+    </div>
     <p class="warn hide" id="setupWarn"></p>
     <button id="hStart">保存して中継を始める</button>
     <button class="ghost" id="hBack" style="margin-top:12px">抽選画面に戻る</button>
@@ -256,7 +265,7 @@ const $ = id=>document.getElementById(id);
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const esc = s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const SAMPLE_NAMES = '佐藤 健一\n鈴木 美咲\n高橋 大輔\n田中 恵\n伊藤 翔太\n渡辺 由美\n山本 拓也\n中村 さくら\n小林 誠\n加藤 彩\n吉田 浩二\n山田 花子\n佐々木 亮\n山口 真理\n松本 隆\n井上 千尋\n木村 勇気\n林 智子\n斎藤 光\n清水 奈々\n山崎 修\n森 香織\n池田 直人\n橋本 葵\n阿部 健太\n石川 結衣\n山下 大樹\n中島 舞\n石井 聡\n小川 菜摘\n前田 剛\n岡田 美穂\n長谷川 陸\n藤田 遥\n近藤 一郎';
-const SAMPLE_PRIZES = '3等,スタバカード 2,000円分\n3等,スタバカード 2,000円分\n3等,高級ハンドクリーム\n3等,高級ハンドクリーム\n3等,ご当地お菓子セット\n3等,ご当地お菓子セット\n3等,Amazonギフト 2,000円分\n3等,Amazonギフト 2,000円分\n2等,ワイヤレスイヤホン\n2等,電気ブランケット\n2等,高級和牛 しゃぶしゃぶ用\n2等,Amazonギフト 5,000円分\n1等,コーヒーメーカー\n1等,ホテルランチ ペア券\n特賞,温泉旅館 ペア宿泊券';
+const SAMPLE_PRIZES = '3等,凄麺 非売品グッズセット ×6\n2等,スタバカード 1,000円分 ×6\n1等,マックカード 2,000円分\n1等,マックカード 3,000円分\n特賞,じゅうじゅう屋 花満月 お食事券 10,000円分';
 
 // ---------- 暗号（鍵はリンクの#以降にだけ入り、中継サービスには届かない） ----------
 const b64e=u8=>{let s='';u8.forEach(b=>s+=String.fromCharCode(b));return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
@@ -295,7 +304,8 @@ function cells(names,mid){$('strip').innerHTML=names.map((n,i)=>`<div class="cel
 function idle(){const n=roster.names;if(!n.length){cells(['','',''],1);return}const i=Math.max(0,n.indexOf(me));cells([n[(i+n.length-1)%n.length],n[i],n[(i+1)%n.length]],1);$('strip').style.transform='translateY(0)'}
 const mulberry=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 function eligible(L){const out=new Set(L.done.map(d=>d[1]));(L.absent||[]).forEach(a=>out.add(a));return roster.names.map((_,i)=>i).filter(i=>!out.has(i))}
-const isTop=p=>p===roster.prizes.length-1;
+const isTop=p=>{const P=roster.prizes[p];return !!P&&(roster.sec===p||/特賞/.test(P[0])||(roster.sec==null&&p===roster.prizes.length-1))};
+const isSecret=p=>roster.sec===p&&!roster.revealed;
 
 function renderLists(){
   const L=live||{done:[]};
@@ -314,8 +324,14 @@ function showPrize(p){const P=roster.prizes[p];$('tag').textContent=P?P[0]:'ま�
 function roundText(t,s){$('rTitle').textContent=t;$('rSub').textContent=s}
 function banner(w,p,cele){
   if(w==null){$('banner').innerHTML='';return}
-  $('banner').innerHTML=`<span class="who">${esc(nm(w))} さん</span><p>${esc((roster.prizes[p]||[''])[0])} 当選！おめでとう！</p>`;
+  $('banner').innerHTML=`<span class="who">${esc(nm(w))} さん</span><p>${esc((roster.prizes[p]||[''])[0])} 当選！${isSecret(p)?'中身は…？':'おめでとう！'}</p>`;
   if(cele){if(me&&nm(w)===me)winOverlay(w,p);else{confetti(reduce?800:2500);fanfare(false)}}
+}
+function revealFx(){
+  const p=roster.sec,P=roster.prizes[p];if(!P)return;
+  say('中身は…');sfx.roll&&sfx.roll(1.4);
+  setTimeout(()=>{const onIt=live?.cur?.p===p&&live?.cur?.ph==='result';if(onIt)showPrize(p);const w=(live?.done||[]).find(d=>d[0]===p);if(w&&onIt){$('banner').innerHTML=`<span class="who">${esc(nm(w[1]))} さん</span><p>${esc(P[0])}は「${esc(P[1])}」！おめでとう！</p>`;if($('win').classList.contains('on'))$('winGift').textContent=P[1]}
+    say(P[1]);confetti(reduce?1000:6000);fanfare(true);renderLists()},1600);
 }
 function winOverlay(w,p){const P=roster.prizes[p]||['',''];$('winPrize').textContent=P[0];$('winGift').textContent=P[1];$('winSub').textContent=nm(w)+' さん';$('win').classList.add('on');$('winClose').focus();fanfare(isTop(p));confetti(isTop(p)?6000:3500);try{navigator.vibrate&&navigator.vibrate([200,80,200,80,400])}catch(e){}}
 $('winClose').addEventListener('click',()=>$('win').classList.remove('on'));
@@ -415,7 +431,7 @@ function applyLive(L,first){
   if(c.ph==='end'){showPrize(-1);$('tag').textContent='終了';roundText('抽選会はおしまい！','結果は下の一覧で確認できます。良いお年を！');idle();$('resultH').textContent='最終結果';setTimeout(()=>$('resultCard').scrollIntoView({behavior:reduce?'auto':'smooth'}),600);return}
   $('resultH').textContent='結果一覧';
   showPrize(c.p);const P=roster.prizes[c.p];
-  roundText(P?`次は ${P[0]}`:'まもなく始まります',P?`${P[1]}　司会が回すのを待ってね`:'司会がルーレットを回すまで待っててね');
+  roundText(P?(isSecret(c.p)?`最後に… ${P[0]}！`:`次は ${P[0]}`):'まもなく始まります',P?(isSecret(c.p)?'中身はシークレット。当たった人だけが知る…！':`${P[1]}　司会が回すのを待ってね`):'司会がルーレットを回すまで待っててね');
   idle();
 }
 let onSpinEnd=null;
@@ -446,7 +462,8 @@ function handle(kind,str){return queue=queue.then(async()=>{
   let o;try{o=await unseal(V.key,str)}catch(e){return}   // 鍵が違うものは無視
   if(kind==='roster'){
     if(!o||o.t!=='roster'||o.rv<=V.rv)return;
-    roster=o;V.rv=o.rv;fillMe();
+    const wasHidden=roster.sec!=null&&!roster.revealed;roster=o;V.rv=o.rv;fillMe();
+    if(wasHidden&&o.revealed&&V.applied)setTimeout(revealFx,50);
     if(V.pending&&V.pending.rv===V.rv){const L=V.pending;V.pending=null;take(L)}else if(live&&V.applied)applyLive(live,true);
     return;
   }
@@ -458,12 +475,13 @@ function take(L){V.v=L.v;if($('s-stage').classList.contains('hide')){live=L;retu
 
 // ================= 司会 =================
 const HK='bonen-host-v3';
-let S={room:'',key:'',names:SAMPLE_NAMES,prizes:SAMPLE_PRIZES,roster:null,live:null};
+let S={room:'',key:'',names:SAMPLE_NAMES,prizes:SAMPLE_PRIZES,secret:{on:true,rank:'特別賞',item:''},roster:null,live:null};
 try{S={...S,...JSON.parse(localStorage.getItem(HK)||'{}')}}catch(e){}
+if(/ご当地お菓子セット/.test(S.prizes||'')&&!(S.live&&S.live.done.length))S.prizes=SAMPLE_PRIZES; // 試し用の賞品が残っていたら本番の賞品に置き換える
 let hostKey=null;
 function hsave(){try{localStorage.setItem(HK,JSON.stringify(S))}catch(e){}}
 const parseNames=t=>t.split(/\r?\n/).map(x=>x.split('\t')[0].trim()).filter(Boolean);
-const parsePrizes=t=>t.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(x=>{const m=x.match(/^([^,，、\t]+)[,，、\t]\s*(.+)$/);return m?[m[1].trim(),m[2].trim()]:['',x]});
+const parsePrizes=t=>t.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).flatMap(x=>{let k=1;const q=x.match(/\s*[×xX＊*]\s*(\d+)\s*$/);if(q){k=Math.min(50,+q[1]);x=x.slice(0,q.index)}const m=x.match(/^([^,，、\t]+)[,，、\t]\s*(.+)$/);const P=m?[m[1].trim(),m[2].trim()]:['',x];return Array.from({length:k},()=>[...P])});
 function vLink(){return location.origin+location.pathname+'#v='+S.room+'.'+S.key}
 function hLink(){return location.origin+location.pathname+'#host='+S.room+'.'+S.key}
 
@@ -483,13 +501,14 @@ function hostConnect(){
   if(clients.length)return;
   relayConnect(S.room,async(kind,x)=>{ // 引き継ぎの時だけ、ブローカーに残っている状態を読む
     if(S.roster&&S.live)return;let o;try{o=await unseal(hostKey,x)}catch(e){return}
-    if(kind==='roster'&&!S.roster&&o.t==='roster'){S.roster=o;S.names=o.names.join('\n');S.prizes=o.prizes.map(p=>p.join(',')).join('\n')}
+    if(kind==='roster'&&!S.roster&&o.t==='roster'){S.roster=o;S.names=o.names.join('\n');S.prizes=o.prizes.filter((_,i)=>i!==o.sec).map(p=>p.join(',')).join('\n');if(o.sec!=null)S.secret={on:true,rank:o.prizes[o.sec][0],item:o.revealed?o.prizes[o.sec][1]:''}}
     if(kind==='live'&&!S.live&&o.t==='live')S.live=o;
     hsave();
   });
 }
 function openSetup(){
   $('tNames').value=S.names;$('tPrizes').value=S.prizes;counts();
+  const sc=S.secret||{};$('secOn').checked=!!sc.on;$('secRank').value=sc.rank||'特別賞';$('secItem').value=sc.item||'';
   $('hBack').classList.toggle('hide',!S.roster);
   const started=S.live&&S.live.done.length;
   $('setupWarn').classList.toggle('hide',!started);$('setupWarn').textContent='抽選が始まっています。参加者の順番を入れ替えたり消したりすると、当選の記録がずれます。追加は一番下にしてください。';
@@ -501,6 +520,10 @@ $('hBack').addEventListener('click',()=>openStage());
 $('hStart').addEventListener('click',async()=>{
   const names=parseNames($('tNames').value),prizes=parsePrizes($('tPrizes').value);
   const w=$('setupWarn');
+  S.secret={on:$('secOn').checked,rank:$('secRank').value.trim()||'特別賞',item:$('secItem').value.trim()};
+  if(S.secret.on&&!S.secret.item){w.textContent='シークレット賞の中身を入れてください（参加者には当選まで見えません）';w.classList.remove('hide');return}
+  const keepRevealed=S.roster?.revealed&&S.secret.on;
+  if(S.secret.on)prizes.push([S.secret.rank,keepRevealed?S.secret.item:'？？？']);
   const dup=names.filter((x,i)=>names.indexOf(x)!==i);
   if(dup.length){w.textContent=`同じ名前が複数あります：${[...new Set(dup)].join('、')}。区別できるよう（営業）などを付けてください`;w.classList.remove('hide');return}
   if(names.length<prizes.length){w.textContent='賞品の数が参加者より多くなっています';w.classList.remove('hide');return}
@@ -508,7 +531,7 @@ $('hStart').addEventListener('click',async()=>{
   unlockAudio();
   if(!S.room){S.room='bnk'+rid(20);S.key=b64e(crypto.getRandomValues(new Uint8Array(32)));hostKey=await importKey(S.key)}
   S.names=$('tNames').value;S.prizes=$('tPrizes').value;
-  const rv=(S.roster?.rv||0)+1;S.roster={t:'roster',rv,names,prizes};roster=S.roster;
+  const rv=(S.roster?.rv||0)+1;S.roster={t:'roster',rv,names,prizes,sec:S.secret.on?prizes.length-1:null,revealed:!!keepRevealed};roster=S.roster;
   S.live=S.live||{t:'live',v:0,done:[],absent:[],cur:{ph:'ready',p:0}};S.live.rv=rv;
   hsave();
   $('hStart').disabled=true;
@@ -532,13 +555,19 @@ function openStage(){
 function nextPrize(){const d=new Set(S.live.done.map(x=>x[0]));return roster.prizes.findIndex((_,i)=>!d.has(i))}
 function hostButtons(){
   const c=S.live.cur;const P=roster.prizes[c.p];
-  $('hNext').textContent=c.ph==='end'?'すべて終わりました':P?`${P[0]}　${P[1]}`:'-';
+  $('hNext').textContent=c.ph==='end'?'すべて終わりました':P?`${P[0]}　${isSecret(c.p)?'？？？（中身：'+S.secret.item+'）':P[1]}`:'-';
   $('hSpin').disabled=c.ph!=='ready'||!!animating;
-  $('hAdvance').disabled=c.ph!=='result'&&c.ph!=='ready';
+  $('hAdvance').disabled=(c.ph!=='result'&&c.ph!=='ready')||(c.ph==='result'&&isSecret(c.p));
   $('hRedo').disabled=c.ph!=='result';
   $('hUndo').disabled=!S.live.done.length||!!animating;
 }
-onSpinEnd=c=>{if(!$('hostCtl').classList.contains('hide')){S.live.cur={...c,ph:'result'};if(!S.live.done.some(d=>d[1]===c.w||d[0]===c.p))S.live.done.push([c.p,c.w]);pushLive();hostButtons()}};
+onSpinEnd=c=>{if(!$('hostCtl').classList.contains('hide')){S.live.cur={...c,ph:'result'};if(!S.live.done.some(d=>d[1]===c.w||d[0]===c.p))S.live.done.push([c.p,c.w]);pushLive();hostButtons();
+  if(isSecret(c.p))setTimeout(revealSecret,2500)}};
+async function revealSecret(){
+  const p=S.roster.sec;if(p==null||S.roster.revealed)return;
+  S.roster.prizes[p][1]=S.secret.item;S.roster.revealed=true;S.roster.rv++;S.live.rv=S.roster.rv;roster=S.roster;hsave();
+  relayPublish(S.room,'roster',await seal(hostKey,S.roster));await pushLive();revealFx();hostButtons();
+}
 $('hSpin').addEventListener('click',async()=>{
   unlockAudio();$('hMsg').textContent='';
   const c=S.live.cur;if(c.ph!=='ready')return;

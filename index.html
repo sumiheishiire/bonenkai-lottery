@@ -214,10 +214,10 @@ details summary{cursor:pointer;font-weight:800;min-height:44px;display:flex;alig
         <summary>参加者用のQRコード・リンク</summary>
         <div id="qr"></div>
         <p class="link" id="vLink"></p>
-        <div class="row"><button class="ghost" id="copyV">リンクをコピー</button><button class="ghost" id="copyH">司会の引き継ぎ用リンクをコピー</button></div>
+        <div class="row"><button class="ghost" id="copyV">リンクをコピー</button><button class="ghost" id="copyH">2台目の司会用リンクをコピー</button></div>
         <div class="row"><button class="ghost" id="openPrint">テーブル用QRカードを印刷</button><button class="ghost" id="copyP">印刷ページのリンクをコピー</button></div>
         <p class="note" style="text-align:left">印刷ページのリンクは、PCで開いて印刷する時に使います（中身は参加者用リンクと同じQRです）。</p>
-        <p class="note" style="text-align:left">引き継ぎ用リンクは、司会のスマホを替える時だけ使います。参加者には送らないでください。</p>
+        <p class="note" style="text-align:left">2台目の司会用リンクをiPadなどで開くと、その端末でも回せます（どちらで操作しても全員の画面がそろいます）。シークレット賞の中身も入っているので、参加者には絶対に送らないでください。</p>
       </details>
     </div>
 
@@ -432,10 +432,10 @@ let shownId=null;
 function applyLive(L,first){
   live=L;renderLists();
   const c=L.cur||{ph:'ready',p:0};
-  if(animating&&c.id===animating)return;           // 回っている最中は止めない
+  if(animating){if(c.id!==animating)stale=true;return}  // 回っている最中は止めない（別の状態が来たら回し終わってから反映）
   if(c.ph==='spin'){
     if(first){showPrize(c.p);roundText(`${(roster.prizes[c.p]||[''])[0]} 抽選中…`,'結果が出るまで待っててね');return}
-    spinReel(c,L,()=>{shownId=c.id;showPrize(c.p);roundText(`${(roster.prizes[c.p]||[''])[0]} の当選者は…`,'');banner(c.w,c.p,true);onSpinEnd&&onSpinEnd(c)});
+    spinReel(c,L,()=>{if(stale||live.cur.id!==c.id){stale=false;renderLists();if(live.cur.id!==c.id){shownId=null;applyLive(live,live.cur.ph!=='spin');onSpinEnd&&onSpinEnd(c);return}}shownId=c.id;showPrize(c.p);roundText(`${(roster.prizes[c.p]||[''])[0]} の当選者は…`,'');banner(c.w,c.p,true);onSpinEnd&&onSpinEnd(c)});
     return;
   }
   if(c.ph==='result'){
@@ -450,10 +450,10 @@ function applyLive(L,first){
   roundText(P?(isSecret(c.p)?`最後に… ${P[0]}！`:`次は ${P[0]}`):'まもなく始まります',P?(isSecret(c.p)?'中身はシークレット。当たった人だけが知る…！':`${P[1]}　司会が回すのを待ってね`):'司会がルーレットを回すまで待っててね');
   idle();
 }
-let onSpinEnd=null;
+let onSpinEnd=null, stale=false;
 
 // ================= 参加者 =================
-const V={room:'',key:null,v:0,rv:0,applied:false,pending:null};
+const V={room:'',key:null,v:0,by:'',rv:0,applied:false,pending:null};
 async function startViewer(room,k){
   V.room=room;
   try{V.key=await importKey(k)}catch(e){show('s-none');return}
@@ -483,14 +483,16 @@ function handle(kind,str){return queue=queue.then(async()=>{
     if(V.pending&&V.pending.rv===V.rv){const L=V.pending;V.pending=null;take(L)}else if(live&&V.applied)applyLive(live,true);
     return;
   }
-  if(!o||o.t!=='live'||o.v<=V.v)return;
+  if(!o||o.t!=='live'||!newer(o,{v:V.v,by:V.by}))return;
   if(o.rv!==V.rv){if(!V.pending||o.v>V.pending.v)V.pending=o;return}
   take(o);
 })}
-function take(L){V.v=L.v;if($('s-stage').classList.contains('hide')){live=L;return}applyLive(L,!V.applied);V.applied=true}
+function take(L){V.v=L.v;V.by=L.by||'';if($('s-stage').classList.contains('hide')){live=L;return}applyLive(L,!V.applied);V.applied=true}
 
 // ================= 司会 =================
 const HK='bonen-host-v3';
+let DEV='';try{DEV=localStorage.getItem('bonen-dev')||'';if(!DEV){DEV=rid(8);localStorage.setItem('bonen-dev',DEV)}}catch(e){DEV=rid(8)}
+const newer=(o,cur)=>!cur||o.v>cur.v||(o.v===cur.v&&(o.by||'')>(cur.by||''));
 let S={room:'',key:'',names:SAMPLE_NAMES,prizes:SAMPLE_PRIZES,secret:{on:true,rank:'特別賞',item:''},roster:null,live:null};
 try{S={...S,...JSON.parse(localStorage.getItem(HK)||'{}')}}catch(e){}
 if(/ご当地お菓子セット/.test(S.prizes||'')&&!(S.live&&S.live.done.length))S.prizes=SAMPLE_PRIZES; // 試し用の賞品が残っていたら本番の賞品に置き換える
@@ -499,7 +501,7 @@ function hsave(){try{localStorage.setItem(HK,JSON.stringify(S))}catch(e){}}
 const parseNames=t=>t.split(/\r?\n/).map(x=>x.split('\t')[0].trim()).filter(Boolean);
 const parsePrizes=t=>t.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).flatMap(x=>{let k=1;const q=x.match(/\s*[×xX＊*]\s*(\d+)\s*$/);if(q){k=Math.min(50,+q[1]);x=x.slice(0,q.index)}const m=x.match(/^([^,，、\t]+)[,，、\t]\s*(.+)$/);const P=m?[m[1].trim(),m[2].trim()]:['',x];return Array.from({length:k},()=>[...P])});
 function vLink(){return location.origin+location.pathname+'#v='+S.room+'.'+S.key}
-function hLink(){return location.origin+location.pathname+'#host='+S.room+'.'+S.key}
+function hLink(){const it=S.secret&&S.secret.on&&S.secret.item?'.'+b64e(new TextEncoder().encode(S.secret.item)):'';return location.origin+location.pathname+'#host='+S.room+'.'+S.key+it}
 
 async function startHost(resume){
   sound=true;
@@ -507,20 +509,41 @@ async function startHost(resume){
     // つながり直したブローカーにも最新の状態を置き直す
     if(c&&S.roster&&S.live&&hostKey)(async()=>{relayPublish(S.room,'roster',await seal(hostKey,S.roster),c);relayPublish(S.room,'live',await seal(hostKey,S.live),c)})()};
   let restoring=false;
-  if(resume){const [r,k]=resume.split('.');if(r&&k&&r!==S.room){S={...S,room:r,key:k,roster:null,live:null};restoring=true}history.replaceState(null,'',location.pathname+location.search+'#host')}
+  if(resume){const [r,k,si]=resume.split('.');let item='';try{if(si)item=new TextDecoder().decode(b64d(si))}catch(e){}
+    if(r&&k&&r!==S.room){S={...S,room:r,key:k,roster:null,live:null,secret:{on:!!item,rank:'特別賞',item}};restoring=true}else if(item&&S.secret)S.secret.item=item;history.replaceState(null,'',location.pathname+location.search+'#host')}
   if(S.key){hostKey=await importKey(S.key);hostConnect()}
   if(restoring){setConn(0,'引き継ぎ中…');show('s-stage');const t0=Date.now();while(!(S.roster&&S.live)&&Date.now()-t0<8000)await new Promise(r=>setTimeout(r,250))}
   if(!S.roster){openSetup();return}
   roster=S.roster;openStage();
 }
+function adoptRoster(o){
+  S.roster=o;roster=o;S.names=o.names.join('\n');S.prizes=o.prizes.filter((_,i)=>i!==o.sec).map(p=>p.join(',')).join('\n');
+  if(o.sec!=null)S.secret={on:true,rank:o.prizes[o.sec][0],item:o.revealed?o.prizes[o.sec][1]:((S.secret&&S.secret.item)||'')};else S.secret={...(S.secret||{}),on:false};
+}
+let hPending=null;
+function hostOnStage(){return !$('hostCtl').classList.contains('hide')&&!$('s-stage').classList.contains('hide')}
+function adoptLive(o){
+  S.live=o;hsave();if(!hostOnStage())return;
+  if(o.cur&&o.cur.ph==='ready')shownId=null;
+  applyLive(o,!(o.cur&&o.cur.ph==='spin'));hostButtons();
+}
 function hostConnect(){
   if(clients.length)return;
-  relayConnect(S.room,async(kind,x)=>{ // 引き継ぎの時だけ、ブローカーに残っている状態を読む
-    if(S.roster&&S.live)return;let o;try{o=await unseal(hostKey,x)}catch(e){return}
-    if(kind==='roster'&&!S.roster&&o.t==='roster'){S.roster=o;S.names=o.names.join('\n');S.prizes=o.prizes.filter((_,i)=>i!==o.sec).map(p=>p.join(',')).join('\n');if(o.sec!=null)S.secret={on:true,rank:o.prizes[o.sec][0],item:o.revealed?o.prizes[o.sec][1]:''}}
-    if(kind==='live'&&!S.live&&o.t==='live')S.live=o;
-    hsave();
-  });
+  // 司会が2台以上いても同じ状態になるよう、ほかの司会の操作も取り込む
+  relayConnect(S.room,(kind,x)=>{queue=queue.then(async()=>{
+    let o;try{o=await unseal(hostKey,x)}catch(e){return}
+    if(kind==='roster'&&o.t==='roster'){
+      if(S.roster&&o.rv<=S.roster.rv)return;
+      const wasHidden=S.roster&&S.roster.sec!=null&&!S.roster.revealed;adoptRoster(o);hsave();
+      if(hostOnStage()){if(hPending&&hPending.rv<=o.rv){const L=hPending;hPending=null;if(newer(L,S.live))adoptLive(L)}else{applyLive(S.live,true);hostButtons()}
+        if(wasHidden&&o.revealed)setTimeout(revealFx,50)}
+      return;
+    }
+    if(kind==='live'&&o.t==='live'&&newer(o,S.live)){
+      if(S.roster&&o.rv>S.roster.rv){if(!hPending||newer(o,hPending))hPending=o;return}
+      adoptLive(o);
+    }
+  })});
 }
 function openSetup(){
   $('tNames').value=S.names;$('tPrizes').value=S.prizes;counts();
@@ -557,7 +580,7 @@ $('hStart').addEventListener('click',async()=>{
   $('hStart').disabled=false;
 });
 async function pushLive(){
-  S.live.v++;S.live.t='live';hsave();
+  S.live.v++;S.live.by=DEV;S.live.t='live';hsave();
   const n=relayPublish(S.room,'live',await seal(hostKey,S.live));
   if(!n)$('hMsg').textContent='中継につながっていません。司会の画面はそのまま使えます。つながると自動で送り直します。';
 }
@@ -577,10 +600,14 @@ function hostButtons(){
   $('hRedo').disabled=c.ph!=='result';
   $('hUndo').disabled=!S.live.done.length||!!animating;
 }
-onSpinEnd=c=>{if(!$('hostCtl').classList.contains('hide')){S.live.cur={...c,ph:'result'};if(!S.live.done.some(d=>d[1]===c.w||d[0]===c.p))S.live.done.push([c.p,c.w]);pushLive();hostButtons();
-  if(isSecret(c.p))setTimeout(revealSecret,2500)}};
+function finishSpin(c){if(!(S.live.cur&&S.live.cur.id===c.id&&S.live.cur.ph==='spin'))return;
+  S.live.cur={...c,ph:'result'};if(!S.live.done.some(d=>d[1]===c.w||d[0]===c.p))S.live.done.push([c.p,c.w]);pushLive();hostButtons();
+  if(isSecret(c.p))setTimeout(revealSecret,2500)}
+onSpinEnd=c=>{if($('hostCtl').classList.contains('hide'))return;hostButtons();
+  if(c.by&&c.by!==DEV){hostButtons();setTimeout(()=>finishSpin(c),5000);return} // 回した司会の端末が落ちていたら、こちらで結果を確定
+  finishSpin(c)};
 async function revealSecret(){
-  const p=S.roster.sec;if(p==null||S.roster.revealed)return;
+  const p=S.roster.sec;if(p==null||S.roster.revealed||!S.secret.item)return;
   S.roster.prizes[p][1]=S.secret.item;S.roster.revealed=true;S.roster.rv++;S.live.rv=S.roster.rv;roster=S.roster;hsave();
   relayPublish(S.room,'roster',await seal(hostKey,S.roster));await pushLive();revealFx();hostButtons();
 }
@@ -589,7 +616,7 @@ $('hSpin').addEventListener('click',async()=>{
   const c=S.live.cur;if(c.ph!=='ready')return;
   const pool=eligible(S.live).filter(i=>!S.live.done.some(d=>d[1]===i));if(!pool.length){$('hMsg').textContent='残っている参加者がいません';return}
   const w=pool[rint(pool.length)];
-  S.live.cur={p:c.p,ph:'spin',w,s:rint(2**31),d:isTop(c.p)?10500:6000,id:rid(8)};
+  S.live.cur={p:c.p,ph:'spin',w,s:rint(2**31),d:isTop(c.p)?10500:6000,id:rid(8),by:DEV};
   $('hSpin').disabled=true;
   await pushLive();
   setTimeout(()=>{applyLive(S.live,false);hostButtons()},400); // 参加者に届くのを少し待ってから回す
@@ -598,7 +625,7 @@ $('hAdvance').addEventListener('click',async()=>{const n=nextPrize();S.live.cur=
 $('hRedo').addEventListener('click',async()=>{const c=S.live.cur;if(c.ph!=='result')return;S.live.absent=[...(S.live.absent||[]),c.w];S.live.done=S.live.done.filter(d=>!(d[0]===c.p&&d[1]===c.w));S.live.cur={ph:'ready',p:c.p};applyLive(S.live,true);hostButtons();await pushLive();$('hMsg').textContent=`${nm(c.w)} さんを不在にしました。もう一度回してください`});
 $('hUndo').addEventListener('click',async()=>{const last=S.live.done.pop();if(!last)return;S.live.cur={ph:'ready',p:last[0]};applyLive(S.live,true);hostButtons();await pushLive();$('hMsg').textContent=`${nm(last[1])} さんの当選を取り消しました`});
 $('hEdit').addEventListener('click',openSetup);
-async function copy(t,b){try{await navigator.clipboard.writeText(t);b.textContent='コピーしました'}catch(e){b.textContent='コピーできませんでした'}setTimeout(()=>{b.textContent=b.id==='copyV'?'リンクをコピー':'司会の引き継ぎ用リンクをコピー'},2000)}
+async function copy(t,b){try{await navigator.clipboard.writeText(t);b.textContent='コピーしました'}catch(e){b.textContent='コピーできませんでした'}setTimeout(()=>{b.textContent=b.id==='copyV'?'リンクをコピー':'2台目の司会用リンクをコピー'},2000)}
 $('copyR').addEventListener('click',async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText(resultText());b.textContent='コピーしました'}catch(x){b.textContent='コピーできませんでした'}setTimeout(()=>b.textContent='結果をテキストでコピー',2000)});
 function showPrint(url){const q=qrcode(0,'M');q.addData(url);q.make();const svg=q.createSvgTag({cellSize:4,margin:2,scalable:true});
   const card='<div class="pc"><p class="pt">🎁 <b>抽選会</b>は<br>スマホで見よう！</p><div class="pq">'+svg+'</div><p class="ps">カメラで読み取るだけ。<br>司会が回すルーレットが手元で見られます</p><p class="pn">Wi-Fiでつながらない時はモバイル通信で／<br>スマホがない人はおとなりと一緒にどうぞ</p></div>';

@@ -121,6 +121,16 @@ details summary{cursor:pointer;font-weight:800;min-height:44px;display:flex;alig
 .prizes li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:2px dashed #d8d2c4}
 .prizes li.done{color:#aaa;text-decoration:line-through}
 .prizes{list-style:none;margin:0;padding:0}
+
+.remain{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;margin:12px 0 0}
+.remain .rl{font-weight:800;margin-right:4px}.remain .rl b{font-family:"Dela Gothic One";font-weight:400;font-size:24px;color:var(--r)}
+.remain .chip{font-size:13px;font-weight:800;border:2px solid var(--ink);border-radius:999px;padding:1px 10px;background:#fff}
+.remain .chip.out{background:#eee;color:#999;text-decoration:line-through}
+.hist li.todo .w{color:#aaa;font-weight:500}
+.sticker{position:absolute;left:50%;top:44%;z-index:5;transform:translate(-50%,-50%) rotate(-6deg) scale(0);background:var(--b);color:#fff;font-family:"Dela Gothic One";font-size:clamp(20px,6.4vw,28px);padding:6px 16px;border:2.5px solid var(--ink);border-radius:14px;box-shadow:4px 4px 0 var(--ink);white-space:nowrap;pointer-events:none;opacity:0}
+.sticker.on{animation:stk 1.4s ease-out forwards}
+@keyframes stk{0%{opacity:0;transform:translate(-50%,-50%) rotate(-6deg) scale(.3)}15%{opacity:1;transform:translate(-50%,-50%) rotate(-6deg) scale(1.15)}25%{transform:translate(-50%,-50%) rotate(-6deg) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-70%) rotate(-6deg) scale(1)}}
+@media (prefers-reduced-motion:reduce){.sticker.on{animation:none;opacity:1;transform:translate(-50%,-50%)}}
 .warn{background:#fff1ef;border:2px solid var(--r);border-radius:12px;padding:8px 12px;font-weight:800;font-size:14px}
 </style>
 </head>
@@ -150,7 +160,7 @@ details summary{cursor:pointer;font-weight:800;min-height:44px;display:flex;alig
       <p>司会がルーレットを回すと、この画面にもそのまま映ります。操作はいりません。</p>
       <label for="meSel">自分の名前（選ぶと、当たった時にあなたの画面が光ります。選ばなくてもOK）</label>
       <select id="meSel"><option value="">選ばない</option></select>
-      <label style="display:flex;gap:10px;align-items:center;font-weight:500"><input type="checkbox" id="sndChk" style="width:24px;height:24px;min-height:0"> 効果音を鳴らす</label>
+      <label style="display:flex;gap:10px;align-items:center;font-weight:500"><input type="checkbox" id="sndChk" checked style="width:24px;height:24px;min-height:0"> 効果音を鳴らす</label>
       <button id="enterBtn">抽選会に入る</button>
       <p class="note" id="enterNote">名簿を読み込んでいます…</p>
     </div>
@@ -159,9 +169,11 @@ details summary{cursor:pointer;font-weight:800;min-height:44px;display:flex;alig
   <!-- 舞台（参加者・司会共通） -->
   <section id="s-stage" class="hide">
     <div class="bar"><span class="pill" id="conn">接続中…</span><span class="me" id="meLabel"></span></div>
+    <div class="remain" id="remain"></div>
     <div class="stage">
       <div class="machine" id="machine">
         <div class="lamps" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="sticker" id="sticker" aria-live="polite"></div>
         <span class="prizeTag" id="tag">まもなく開始</span>
         <p class="item" id="itemName">&nbsp;</p>
         <div class="reel" id="reel"><div class="strip" id="strip"></div></div>
@@ -193,9 +205,10 @@ details summary{cursor:pointer;font-weight:800;min-height:44px;display:flex;alig
       </details>
     </div>
 
-    <div class="card">
-      <h2>当選者</h2>
+    <div class="card" id="resultCard">
+      <h2 id="resultH">結果一覧</h2>
       <ul class="hist" id="hist"></ul>
+      <button class="ghost" id="copyR" style="margin-top:12px">結果をテキストでコピー</button>
     </div>
     <div class="card">
       <h2>賞品</h2>
@@ -286,10 +299,17 @@ const isTop=p=>p===roster.prizes.length-1;
 
 function renderLists(){
   const L=live||{done:[]};
-  $('hist').innerHTML=L.done.length?L.done.slice().reverse().map(([p,w])=>{const P=roster.prizes[p]||['',''];return `<li class="${me&&nm(w)===me?'mine':''}"><span class="r">${esc(P[0])}</span><span class="w">${esc(nm(w))}</span><span class="i">${esc(P[1])}</span></li>`}).join(''):'<li><span>まだいません</span></li>';
-  const doneP=new Set(L.done.map(d=>d[0]));
-  $('prizeList').innerHTML=roster.prizes.map((P,i)=>`<li class="${doneP.has(i)?'done':''}"><span>${esc(P[0])}</span><span>${esc(P[1])}</span></li>`).join('');
+  const won=new Map(L.done.map(([p,w])=>[p,w]));
+  // 結果一覧（特賞から順に。まだの賞は「抽選前」）
+  const order=roster.prizes.map((_,i)=>i).reverse();
+  $('hist').innerHTML=roster.prizes.length?order.map(i=>{const P=roster.prizes[i],w=won.get(i);return `<li class="${w==null?'todo':''}${w!=null&&me&&nm(w)===me?' mine':''}"><span class="r">${esc(P[0])}</span><span class="w">${w==null?'抽選前':esc(nm(w))+' さん'}</span><span class="i">${esc(P[1])}</span></li>`}).join(''):'<li><span>まだいません</span></li>';
+  // 残りの賞
+  const left=roster.prizes.length-won.size,ranks=[];
+  roster.prizes.forEach((P,i)=>{let r=ranks.find(x=>x.n===P[0]);if(!r)ranks.push(r={n:P[0],all:0,left:0});r.all++;if(!won.has(i))r.left++});
+  $('remain').innerHTML=roster.prizes.length?`<span class="rl">残り <b>${left}</b> / ${roster.prizes.length} 本</span>`+ranks.map(r=>`<span class="chip${r.left?'':' out'}">${esc(r.n)} あと${r.left}</span>`).join(''):'';
+  $('prizeList').innerHTML=roster.prizes.map((P,i)=>`<li class="${won.has(i)?'done':''}"><span>${esc(P[0])}</span><span>${esc(P[1])}</span></li>`).join('');
 }
+function resultText(){const L=live||{done:[]};const won=new Map(L.done.map(([p,w])=>[p,w]));return '【忘年会 大抽選会 結果】\n'+roster.prizes.map((P,i)=>i).reverse().map(i=>`${roster.prizes[i][0]}　${roster.prizes[i][1]}　→ ${won.has(i)?nm(won.get(i))+' さん':'（未抽選）'}`).join('\n')}
 function showPrize(p){const P=roster.prizes[p];$('tag').textContent=P?P[0]:'まもなく開始';$('itemName').textContent=P?P[1]:'\u00a0'}
 function roundText(t,s){$('rTitle').textContent=t;$('rSub').textContent=s}
 function banner(w,p,cele){
@@ -302,32 +322,66 @@ $('winClose').addEventListener('click',()=>$('win').classList.remove('on'));
 
 // ルーレットの動き（同じ seed なら全員同じ流れ）
 function spinReel(c,L,onDone){
-  const r=mulberry(c.s),pool=eligible(L),target=c.w,top=isTop(c.p);
+  const r=mulberry(c.s),pool=eligible(L).filter(i=>i!==c.w).concat([c.w]),target=c.w,top=isTop(c.p);
   animating=c.id;$('banner').innerHTML='';$('machine').classList.remove('hit');$('machine').classList.add('go');
   showPrize(c.p);roundText(`${(roster.prizes[c.p]||[''])[0]} 抽選中…`,'さあ、誰に止まる！？');
   const n=reduce?12:(top?90:50),seq=[];let prev=-1;
   const pick=()=>pool[Math.floor(r()*pool.length)];
-  for(let i=0;i<n+2;i++){let x,g=0;do{x=pick()}while(pool.length>2&&(x===prev||x===target)&&g++<20);seq.push(x);prev=x}
+  for(let i=0;i<n+5;i++){let x,g=0;do{x=pick()}while(pool.length>2&&(x===prev||x===target)&&g++<20);seq.push(x);prev=x}
   seq[n]=target;
+  // お楽しみの動き（seed で決めるので全員同じ動きになる）
+  const er=mulberry(c.s^0x5bd1e995),q=er();
+  let ev=reduce?'none':top?['fake','back','double'][Math.floor(er()*3)]:q<.5?'none':q<.68?'fake':q<.84?'back':'turbo';
+  const D=reduce?1500:c.d,out=p=>x=>1-Math.pow(1-x,p),back=x=>{const k=1.9;return 1+(k+1)*Math.pow(x-1,3)+k*Math.pow(x-1,2)},inout=x=>x<.5?2*x*x:1-Math.pow(-2*x+2,2)/2,lin=x=>x;
+  let path;
+  if(ev==='fake')path=[{to:n-2,d:D*.85,e:out(top?5:4)},{wait:1000,say:'ここで決まり…？'},{to:n,d:1300,e:back,say:'と見せかけて！',fx:'boing'}];
+  else if(ev==='back')path=[{to:n+2,d:D*.9,e:out(4)},{wait:800,say:'…あれ？'},{to:n,d:1300,e:inout,say:'まさかの逆回転！',fx:'rewind'}];
+  else if(ev==='turbo')path=[{to:Math.floor(n*.3),d:D*.3,e:lin},{to:n,d:D*.8,e:out(5),say:'ターボ発動！',fx:'turbo'}];
+  else if(ev==='double')path=[{to:n-3,d:D*.8,e:out(5)},{wait:900,say:'決まった…？'},{to:n-1,d:1200,e:back,say:'まだまだ！',fx:'boing'},{wait:900,say:'今度こそ…？'},{to:n,d:1300,e:back,say:'ラスト一押し！',fx:'boing'}];
+  else path=[{to:n,d:D,e:out(top?5:4)}];
   const myI=roster.names.indexOf(me);
   if(myI>=0&&myI!==target&&pool.includes(myI)&&Math.random()<.5)seq[Math.random()<.5?n-1:n+1]=myI;
   const names=seq.map(nm);names[1]=$('strip').querySelector('.mid')?.textContent||names[1];
   cells(names,-1);const strip=$('strip');strip.style.transform='translateY(0)';
-  const h=H(),end=(n-1)*h,dur=reduce?1500:c.d,pw=top?5:4,t0=performance.now();let last=0;
-  if(top)drum(2.2);
-  const f=now=>{const x=Math.min(1,(now-t0)/dur),y=end*(1-Math.pow(1-x,pw));strip.style.transform=`translateY(${-y}px)`;const k=Math.floor(y/h+.5);if(k!==last){last=k;tick(x)}
-    if(x<1)requestAnimationFrame(f);else{strip.children[n]?.classList.add('mid');$('machine').classList.remove('go');$('machine').classList.add('hit');setTimeout(()=>{animating=null;onDone()},top?900:350)}};
-  requestAnimationFrame(f);
+  const h=H();let pos=1,last=1,seg=0,t0=performance.now();
+  sfx.start();if(top)sfx.roll(D/1000*.9);
+  const setY=idx=>{strip.style.transform=`translateY(${-(idx-1)*h}px)`;const k=Math.round(idx);if(k!==last){last=k;sfx.tick(k)}};
+  const step=now=>{
+    const S=path[seg];if(!S){finish();return}
+    if(!S.started){S.started=1;S.from=pos;t0=now;if(S.say)say(S.say);if(S.fx)sfx[S.fx]()}
+    const x=S.d?Math.min(1,(now-t0)/S.d):Math.min(1,(now-t0)/S.wait);
+    if(S.to!=null){pos=S.from+(S.to-S.from)*S.e(x);setY(pos)}
+    if(x>=1){seg++}
+    requestAnimationFrame(step);
+  };
+  const finish=()=>{setY(n);strip.children[n]?.classList.add('mid');$('machine').classList.remove('go');$('machine').classList.add('hit');sfx.stop();setTimeout(()=>{animating=null;onDone()},top?900:400)};
+  requestAnimationFrame(step);
 }
+function say(t){const e=$('sticker');e.textContent=t;e.classList.remove('on');void e.offsetWidth;e.classList.add('on')}
 function staticResult(c){const t=nm(c.w);const i=roster.names.length;cells([nm((c.w+i-1)%i),t,nm((c.w+1)%i)],1);$('strip').style.transform='translateY(0)'}
 
-// ---------- 音 ----------
-let ac=null;
-function unlockAudio(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.state==='suspended'&&ac.resume()}catch(e){}}
-function tone(f,d,type='square',v=.06,when=0){if(!sound||!ac)return;try{const t=ac.currentTime+when,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=f;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d+.05)}catch(e){}}
-function tick(x){tone(900+x*500,.04,'square',.035)}
-function drum(sec){for(let i=0;i<sec*14;i++)tone(110+Math.random()*30,.05,'triangle',.08,i/14)}
-function fanfare(big){[523,659,784,1047].forEach((f,i)=>tone(f,.18,'square',.07,i*.12));[523,659,784,1047].forEach(f=>tone(f,big?1.4:.9,'sawtooth',.03,.55));if(big)[784,988,1175,1568].forEach((f,i)=>tone(f,.2,'square',.06,1.6+i*.12))}
+// ---------- 音（その場で合成。音源ファイルなし） ----------
+let ac=null,noiseBuf=null;
+function unlockAudio(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.state==='suspended'&&ac.resume();if(!noiseBuf){noiseBuf=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}}catch(e){}}
+function tone(f,d,type='square',v=.06,when=0,f2){if(!sound||!ac)return;try{const t=ac.currentTime+when,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+d);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.008);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d+.05)}catch(e){}}
+function noise(d,v=.1,when=0,freq=3000,type='bandpass',f2){if(!sound||!ac||!noiseBuf)return;try{const t=ac.currentTime+when,s=ac.createBufferSource(),fl=ac.createBiquadFilter(),g=ac.createGain();s.buffer=noiseBuf;fl.type=type;fl.frequency.setValueAtTime(freq,t);if(f2)fl.frequency.exponentialRampToValueAtTime(f2,t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);s.connect(fl).connect(g).connect(ac.destination);s.start(t);s.stop(t+d+.05)}catch(e){}}
+const PENTA=[1047,1175,1319,1568,1760,2093,2349,2637];
+const sfx={
+  start(){noise(.6,.12,0,400,'bandpass',4000);tone(988,.09,'square',.06,0);tone(1319,.25,'square',.06,.09)},            // シュワッ＋コイン音
+  tick(k){const f=PENTA[k%PENTA.length];tone(f,.07,'triangle',.07);tone(f*2,.04,'sine',.02)},                         // ポロロン
+  roll(sec){for(let i=0;i<sec*16;i++)noise(.06,.03+.1*i/(sec*16),i/16,1800,'bandpass')},                               // ドラムロール
+  boing(){tone(220,.45,'sine',.14,0,660);tone(660,.3,'sine',.08,.25,330)},                                              // ビヨーン
+  rewind(){tone(1200,.5,'sawtooth',.04,0,200);noise(.5,.08,0,2000,'bandpass',300)},                                     // キュルキュル
+  turbo(){noise(.7,.12,0,300,'lowpass',5000);[523,659,784,1047,1319].forEach((f,i)=>tone(f,.08,'square',.05,i*.05))},   // ブォン！
+  stop(){tone(90,.25,'sine',.25,0,45);noise(.12,.15,0,6000,'highpass')},                                                // ドン！
+};
+function fanfare(big){
+  const T=[[523,.12],[523,.12],[523,.12],[784,.5]];let t=0;
+  T.forEach(([f,d])=>{tone(f,d,'sawtooth',.05,t);tone(f*1.5,d,'square',.025,t);t+=d+.02});
+  [523,659,784,1047].forEach(f=>tone(f,1.2,'triangle',.05,t));noise(1.2,.08,t,8000,'highpass');
+  for(let i=0;i<10;i++)tone(PENTA[Math.floor(Math.random()*PENTA.length)]*2,.25,'sine',.03,t+.1+i*.08);   // キラキラ
+  if(big){[784,988,1175,1568].forEach((f,i)=>tone(f,.22,'square',.05,t+1.3+i*.13));[1047,1319,1568,2093].forEach(f=>tone(f,1.6,'triangle',.04,t+1.9));noise(1.6,.1,t+1.9,8000,'highpass')}
+}
 let wake=null;async function keepAwake(){try{wake=await navigator.wakeLock?.request('screen')}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&wake)keepAwake()});
 
@@ -358,7 +412,8 @@ function applyLive(L,first){
     return;
   }
   $('banner').innerHTML='';$('machine').classList.remove('hit');
-  if(c.ph==='end'){showPrize(-1);$('tag').textContent='終了';roundText('抽選会はおしまい！','ありがとうございました。良いお年を！');idle();return}
+  if(c.ph==='end'){showPrize(-1);$('tag').textContent='終了';roundText('抽選会はおしまい！','結果は下の一覧で確認できます。良いお年を！');idle();$('resultH').textContent='最終結果';setTimeout(()=>$('resultCard').scrollIntoView({behavior:reduce?'auto':'smooth'}),600);return}
+  $('resultH').textContent='結果一覧';
   showPrize(c.p);const P=roster.prizes[c.p];
   roundText(P?`次は ${P[0]}`:'まもなく始まります',P?`${P[1]}　司会が回すのを待ってね`:'司会がルーレットを回すまで待っててね');
   idle();
@@ -446,6 +501,8 @@ $('hBack').addEventListener('click',()=>openStage());
 $('hStart').addEventListener('click',async()=>{
   const names=parseNames($('tNames').value),prizes=parsePrizes($('tPrizes').value);
   const w=$('setupWarn');
+  const dup=names.filter((x,i)=>names.indexOf(x)!==i);
+  if(dup.length){w.textContent=`同じ名前が複数あります：${[...new Set(dup)].join('、')}。区別できるよう（営業）などを付けてください`;w.classList.remove('hide');return}
   if(names.length<prizes.length){w.textContent='賞品の数が参加者より多くなっています';w.classList.remove('hide');return}
   if(!names.length||!prizes.length){w.textContent='参加者と賞品を入れてください';w.classList.remove('hide');return}
   unlockAudio();
@@ -481,11 +538,11 @@ function hostButtons(){
   $('hRedo').disabled=c.ph!=='result';
   $('hUndo').disabled=!S.live.done.length||!!animating;
 }
-onSpinEnd=c=>{if(!$('hostCtl').classList.contains('hide')){S.live.cur={...c,ph:'result'};S.live.done.push([c.p,c.w]);pushLive();hostButtons()}};
+onSpinEnd=c=>{if(!$('hostCtl').classList.contains('hide')){S.live.cur={...c,ph:'result'};if(!S.live.done.some(d=>d[1]===c.w||d[0]===c.p))S.live.done.push([c.p,c.w]);pushLive();hostButtons()}};
 $('hSpin').addEventListener('click',async()=>{
   unlockAudio();$('hMsg').textContent='';
   const c=S.live.cur;if(c.ph!=='ready')return;
-  const pool=eligible(S.live);if(!pool.length){$('hMsg').textContent='残っている参加者がいません';return}
+  const pool=eligible(S.live).filter(i=>!S.live.done.some(d=>d[1]===i));if(!pool.length){$('hMsg').textContent='残っている参加者がいません';return}
   const w=pool[rint(pool.length)];
   S.live.cur={p:c.p,ph:'spin',w,s:rint(2**31),d:isTop(c.p)?10500:6000,id:rid(8)};
   $('hSpin').disabled=true;
@@ -497,6 +554,7 @@ $('hRedo').addEventListener('click',async()=>{const c=S.live.cur;if(c.ph!=='resu
 $('hUndo').addEventListener('click',async()=>{const last=S.live.done.pop();if(!last)return;S.live.cur={ph:'ready',p:last[0]};applyLive(S.live,true);hostButtons();await pushLive();$('hMsg').textContent=`${nm(last[1])} さんの当選を取り消しました`});
 $('hEdit').addEventListener('click',openSetup);
 async function copy(t,b){try{await navigator.clipboard.writeText(t);b.textContent='コピーしました'}catch(e){b.textContent='コピーできませんでした'}setTimeout(()=>{b.textContent=b.id==='copyV'?'リンクをコピー':'司会の引き継ぎ用リンクをコピー'},2000)}
+$('copyR').addEventListener('click',async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText(resultText());b.textContent='コピーしました'}catch(x){b.textContent='コピーできませんでした'}setTimeout(()=>b.textContent='結果をテキストでコピー',2000)});
 $('copyV').addEventListener('click',e=>copy(vLink(),e.currentTarget));
 $('copyH').addEventListener('click',e=>copy(hLink(),e.currentTarget));
 
